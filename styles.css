@@ -410,3 +410,23 @@ p.subtitle {
 .close-btn:hover {
     color: var(--error);
 }
+
+/* Footer styles */
+.app-footer {
+    text-align: center;
+    margin-top: 1rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--card-border);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    opacity: 0.8;
+}
+
+.ez-initials {
+    font-weight: 700;
+    font-size: 1.1rem;
+    background: linear-gradient(45deg, var(--accent-start), var(--accent-middle), var(--accent-end));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: 1px;
+}

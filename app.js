@@ -222,6 +222,10 @@ function App() {
                     )}
                 </div>
             )}
+
+            <footer className="app-footer">
+                <p>Powered by <span className="ez-initials">EZ</span></p>
+            </footer>
         </div>
     );
 }
