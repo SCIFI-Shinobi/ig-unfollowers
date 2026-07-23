@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Instagram Unfollower Tracker</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- CSS -->
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container" id="app">
+        <header>
+            <h1>Who Dares to Unfollow?</h1>
+            <p class="subtitle">Discover who you follow that doesn't follow you back</p>
+            <button id="instructions-btn" class="text-btn">How to get your data? 📖</button>
+        </header>
+
+        <!-- Instructions Modal -->
+        <div id="instructions-modal" class="modal" style="display: none;">
+            <div class="modal-content">
+                <span class="close-btn" id="close-modal">&times;</span>
+                <h2>How to download your Instagram data</h2>
+                <div class="instructions-steps">
+                    <ol>
+                        <li>Open the Instagram app and go to your <strong>Profile</strong>.</li>
+                        <li>Tap the <strong>☰ Menu</strong> (three lines) in the top right corner.</li>
+                        <li>Select <strong>Your activity</strong>.</li>
+                        <li>Scroll down and tap <strong>Download your information</strong>.</li>
+                        <li>Tap <strong>Request a download</strong>.</li>
+                        <li>Select your Instagram profile.</li>
+                        <li>Choose <strong>Select types of information</strong>.</li>
+                        <li>Check only <strong>Followers and following</strong> and click Next.</li>
+                        <li>IMPORTANT: Change Format to <strong>JSON</strong> (Not HTML).</li>
+                        <li>Submit the request. Instagram will email you a ZIP file when it's ready.</li>
+                        <li>Extract the ZIP file. You will find <code>followers_1.json</code> and <code>following.json</code> inside the <code>connections/followers_and_following/</code> folder. Upload them here!</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+
+        <div id="main-view">
+            <div class="upload-section">
+                <div class="upload-card" id="followers-card">
+                    <span class="icon">👥</span>
+                    <h3>Followers List</h3>
+                    <p>Upload followers_1.json</p>
+                    <span class="status-badge" id="followers-status">Waiting...</span>
+                    <input type="file" accept=".json" id="followers-input" />
+                </div>
+
+                <div class="upload-card" id="following-card">
+                    <span class="icon">👤</span>
+                    <h3>Following List</h3>
+                    <p>Upload following.json</p>
+                    <span class="status-badge" id="following-status">Waiting...</span>
+                    <input type="file" accept=".json" id="following-input" />
+                </div>
+            </div>
+
+            <div class="actions">
+                <button class="btn-primary" id="analyze-btn" disabled>Find the Betrayers 🔍</button>
+            </div>
+        </div>
+
+        <div class="results-section" id="results-view" style="display: none;">
+            <div class="stats-row">
+                <div class="stat-item">
+                    <div class="stat-value" id="stat-following">0</div>
+                    <div class="stat-label">You Follow</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="stat-followers">0</div>
+                    <div class="stat-label">Followers</div>
+                </div>
+                <div class="stat-item" style="color: var(--accent-middle)">
+                    <div class="stat-value" id="stat-unfollowers">0</div>
+                    <div class="stat-label">Not Following Back</div>
+                </div>
+                <div class="stat-item" style="color: var(--success)">
+                    <div class="stat-value" id="stat-fans">0</div>
+                    <div class="stat-label">You Don't Follow</div>
+                </div>
+            </div>
+
+            <div class="tabs-container" id="results-tabs" style="display: none;">
+                <button class="tab-btn active" id="tab-unfollowers-btn">Not Following Back</button>
+                <button class="tab-btn" id="tab-fans-btn">You Don't Follow</button>
+            </div>
+
+            <div id="results-content-unfollowers"></div>
+            <div id="results-content-fans" style="display: none;"></div>
+
+            <div style="text-align: center; margin-top: 1.5rem;">
+                <button class="visit-btn" onclick="resetApp()">Start Over</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let followersData = null;
+        let followingData = null;
+
+        const extractUsernames = (data) => {
+            let usernames = new Set();
+            function traverse(obj) {
+                if (Array.isArray(obj)) {
+                    obj.forEach(traverse);
+                } else if (obj !== null && typeof obj === 'object') {
+                    // First try to extract the username reliably from the profile URL
+                    if (obj.href && typeof obj.href === 'string' && obj.href.includes('instagram.com/')) {
+                        // Instagram sometimes adds /_u/ before the username in following lists
+                        const match = obj.href.match(/instagram\.com\/(?:_u\/)?([a-zA-Z0-9._]+)/);
+                        if (match && match[1]) {
+                            const un = match[1];
+                            if (!['p', 'reel', 'stories', 'explore', 'direct'].includes(un)) {
+                                usernames.add(un);
+                            }
+                        }
+                    } 
+                    // Fallback to value inside string_list_data
+                    else if (obj.string_list_data && Array.isArray(obj.string_list_data)) {
+                        obj.string_list_data.forEach(item => {
+                            if (item.value && typeof item.value === 'string') {
+                                usernames.add(item.value);
+                            }
+                        });
+                    }
+                    
+                    // Fallback to title which often contains the username
+                    if (obj.title && typeof obj.title === 'string' && obj.string_list_data) {
+                        usernames.add(obj.title);
+                    }
+
+                    // Continue traversing deeply
+                    for (let key in obj) {
+                        if (typeof obj[key] === 'object') {
+                            traverse(obj[key]);
+                        }
+                    }
+                }
+            }
+            traverse(data);
+            return Array.from(usernames);
+        };
+
+        const handleFileUpload = (file, type) => {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const json = JSON.parse(e.target.result);
+                    const usernames = extractUsernames(json);
+                    
+                    if (type === 'followers') {
+                        followersData = usernames;
+                        document.getElementById('followers-card').classList.add('active');
+                        const status = document.getElementById('followers-status');
+                        status.className = 'status-badge success';
+                        status.textContent = `✓ Loaded ${usernames.length}`;
+                    } else {
+                        followingData = usernames;
+                        document.getElementById('following-card').classList.add('active');
+                        const status = document.getElementById('following-status');
+                        status.className = 'status-badge success';
+                        status.textContent = `✓ Loaded ${usernames.length}`;
+                    }
+                    
+                    checkEnableAnalyze();
+                } catch (err) {
+                    alert(`Error parsing ${type} JSON file. Please make sure it's the correct file.`);
+                }
+            };
+            reader.readAsText(file);
+        };
+
+        const checkEnableAnalyze = () => {
+            const btn = document.getElementById('analyze-btn');
+            if (followersData && followingData) {
+                btn.disabled = false;
+            } else {
+                btn.disabled = true;
+            }
+        };
+
+        document.getElementById('followers-input').addEventListener('change', (e) => {
+            handleFileUpload(e.target.files[0], 'followers');
+        });
+
+        document.getElementById('following-input').addEventListener('change', (e) => {
+            handleFileUpload(e.target.files[0], 'following');
+        });
+
+        const resetApp = () => {
+            followersData = null;
+            followingData = null;
+            
+            document.getElementById('followers-card').classList.remove('active');
+            document.getElementById('following-card').classList.remove('active');
+            
+            const fStatus = document.getElementById('followers-status');
+            fStatus.className = 'status-badge';
+            fStatus.textContent = 'Waiting...';
+            
+            const followingStatus = document.getElementById('following-status');
+            followingStatus.className = 'status-badge';
+            followingStatus.textContent = 'Waiting...';
+            
+            document.getElementById('followers-input').value = '';
+            document.getElementById('following-input').value = '';
+            
+            checkEnableAnalyze();
+            
+            document.getElementById('main-view').style.display = 'block';
+            document.getElementById('results-view').style.display = 'none';
+            document.getElementById('results-content-unfollowers').innerHTML = '';
+            document.getElementById('results-content-fans').innerHTML = '';
+        };
+
+        // Tab switching logic
+        document.getElementById('tab-unfollowers-btn').addEventListener('click', () => {
+            document.getElementById('tab-unfollowers-btn').classList.add('active');
+            document.getElementById('tab-fans-btn').classList.remove('active');
+            document.getElementById('results-content-unfollowers').style.display = 'block';
+            document.getElementById('results-content-fans').style.display = 'none';
+        });
+
+        document.getElementById('tab-fans-btn').addEventListener('click', () => {
+            document.getElementById('tab-fans-btn').classList.add('active');
+            document.getElementById('tab-unfollowers-btn').classList.remove('active');
+            document.getElementById('results-content-unfollowers').style.display = 'none';
+            document.getElementById('results-content-fans').style.display = 'block';
+        });
+
+        document.getElementById('analyze-btn').addEventListener('click', () => {
+            const btn = document.getElementById('analyze-btn');
+            btn.textContent = 'Analyzing...';
+            btn.disabled = true;
+            
+            setTimeout(() => {
+                const followersSet = new Set(followersData);
+                const followingSet = new Set(followingData);
+                
+                const unfollowers = followingData.filter(user => !followersSet.has(user));
+                const fans = followersData.filter(user => !followingSet.has(user));
+                
+                document.getElementById('main-view').style.display = 'none';
+                document.getElementById('results-view').style.display = 'block';
+                
+                document.getElementById('stat-following').textContent = followingData.length;
+                document.getElementById('stat-followers').textContent = followersData.length;
+                document.getElementById('stat-unfollowers').textContent = unfollowers.length;
+                document.getElementById('stat-fans').textContent = fans.length;
+                
+                // Show tabs if we have data
+                document.getElementById('results-tabs').style.display = 'flex';
+                
+                // Helper to generate lists
+                const generateListHtml = (users, emptyTitle, emptyDesc) => {
+                    if (users.length === 0) {
+                        return `
+                            <div style="text-align: center; padding: 2rem;">
+                                <h2>${emptyTitle}</h2>
+                                <p style="color: var(--text-muted);">${emptyDesc}</p>
+                            </div>
+                        `;
+                    }
+                    
+                    let html = '<ul class="unfollowers-list">';
+                    users.forEach(username => {
+                        const fallbackUrl = `https://ui-avatars.com/api/?name=${username}&background=random&color=fff&size=80`;
+                        const primaryUrl = `https://unavatar.io/instagram/${username}`;
+                        html += `
+                            <li class="unfollower-item">
+                                <div class="user-info">
+                                    <img src="${primaryUrl}" 
+                                         onerror="this.onerror=null; this.src='${fallbackUrl}';" 
+                                         alt="${username}'s avatar" 
+                                         class="user-avatar" />
+                                    <a href="https://instagram.com/${username}" target="_blank" rel="noopener noreferrer" class="username">${username}</a>
+                                </div>
+                                <a href="https://instagram.com/${username}" target="_blank" rel="noopener noreferrer" class="visit-btn">View Profile</a>
+                            </li>
+                        `;
+                    });
+                    html += '</ul>';
+                    return html;
+                };
+
+                const contentUnfollowers = document.getElementById('results-content-unfollowers');
+                const contentFans = document.getElementById('results-content-fans');
+                
+                contentUnfollowers.innerHTML = generateListHtml(
+                    unfollowers, 
+                    "Wow! Perfect ratio.", 
+                    "Everyone you follow is following you back."
+                );
+                
+                contentFans.innerHTML = generateListHtml(
+                    fans, 
+                    "No one to show.", 
+                    "You follow all of your followers back."
+                );
+                
+                // Reset to first tab
+                document.getElementById('tab-unfollowers-btn').click();
+                
+                btn.textContent = 'Find the Betrayers 🔍';
+            }, 500);
+        });
+
+        // Modal Logic
+        const modal = document.getElementById('instructions-modal');
+        document.getElementById('instructions-btn').addEventListener('click', () => {
+            modal.style.display = 'flex';
+        });
+        document.getElementById('close-modal').addEventListener('click', () => {
+            modal.style.display = 'none';
+        });
+        window.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                modal.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html>
